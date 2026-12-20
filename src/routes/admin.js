@@ -49,6 +49,35 @@ router.post('/picks', async (req, res) => {
   res.json({ ok: true });
 });
 
+// Pick log: one player's picks for one week, with when each was made/changed.
+router.get('/pick-log', async (req, res) => {
+  const userId = Number(req.query.userId);
+  const weekId = Number(req.query.weekId);
+  if (!userId || !weekId) return res.status(400).json({ error: 'INVALID_QUERY' });
+
+  const [rows] = await pool.query(
+    `SELECT g.id, g.team_a, g.team_b, g.kickoff, g.result,
+            p.pick, p.created_at, p.updated_at
+     FROM games g
+     LEFT JOIN picks p ON p.game_id = g.id AND p.user_id = ?
+     WHERE g.week_id = ?
+     ORDER BY g.id`,
+    [userId, weekId]
+  );
+  res.json({
+    games: rows.map((r) => ({
+      gameId: r.id,
+      teamA: r.team_a,
+      teamB: r.team_b,
+      kickoff: r.kickoff,
+      result: r.result,
+      pick: r.pick,
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    })),
+  });
+});
+
 router.post('/users/:userId/reset-pin', async (req, res) => {
   const userId = Number(req.params.userId);
   const pin = String(req.body?.pin || '').trim();

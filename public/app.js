@@ -71,6 +71,9 @@
   let adminPickUsername = null;
   let adminPickWeekId = null;
   let adminPickData = null;
+  let adminSubTab = 'create';
+  let logUserId = null;
+  let logWeekId = null;
 
   function showToast(msg) {
     toastEl.textContent = msg;
@@ -631,8 +634,18 @@ function renderOthersContent() {
 
   // ---------------- ADMIN ----------------
   function renderAdminTab(container) {
+    const subTabs = [
+      ['create', 'Create Week'],
+      ['results', 'Results'],
+      ['pins', 'Reset PIN'],
+      ['makepick', 'Make a Pick'],
+      ['picklog', 'Pick Log'],
+    ];
     container.innerHTML = `
-      <div class="card">
+      <div class="sub-tabs">
+        ${subTabs.map(([key, label]) => `<button class="sub-tab-btn ${adminSubTab === key ? 'active' : ''}" data-subtab="${key}">${label}</button>`).join('')}
+      </div>
+      <div class="card" ${adminSubTab !== 'create' ? 'hidden' : ''}>
         <h2>Create a New Week</h2>
         <div class="field-group">
           <label for="pp-week-label">Week Label</label>
@@ -647,16 +660,16 @@ function renderOthersContent() {
         <hr class="divider" />
         <button class="big-btn" id="pp-create-week">Post This Week</button>
       </div>
-      <div class="card">
+      <div class="card" ${adminSubTab !== 'results' ? 'hidden' : ''}>
         <h2>Enter Results</h2>
         <p class="muted" style="margin-top:-8px;">Posting any result for a week locks picks for the whole week — no more changes for anyone.</p>
         <div id="pp-admin-results"></div>
       </div>
-      <div class="card">
+      <div class="card" ${adminSubTab !== 'pins' ? 'hidden' : ''}>
         <h2>Reset a Player's PIN</h2>
         <div id="pp-admin-users"></div>
       </div>
-      <div class="card">
+      <div class="card" ${adminSubTab !== 'makepick' ? 'hidden' : ''}>
   <h2>Make a Pick for Someone</h2>
   <div class="field-group">
     <label for="pp-pick-user">Player</label>
@@ -674,7 +687,29 @@ function renderOthersContent() {
   </div>
   <div id="pp-admin-pick-games"></div>
 </div>
+      <div class="card" ${adminSubTab !== 'picklog' ? 'hidden' : ''}>
+        <h2>Pick Log</h2>
+        <div class="field-group">
+          <label for="pp-log-user">Player</label>
+          <select id="pp-log-user">
+            <option value="">Select a player</option>
+            ${adminUsers.map((u) => `<option value="${u.id}" ${u.id === logUserId ? 'selected' : ''}>${u.display_name}</option>`).join('')}
+          </select>
+        </div>
+        <div class="field-group">
+          <label for="pp-log-week">Week</label>
+          <select id="pp-log-week">
+            <option value="">Select a week</option>
+            ${weeksData.map((w) => `<option value="${w.id}" ${w.id === logWeekId ? 'selected' : ''}>${w.label}</option>`).join('')}
+          </select>
+        </div>
+        <div id="pp-log-results"></div>
+      </div>
     `;
+
+    container.querySelectorAll('[data-subtab]').forEach((btn) => {
+      btn.onclick = () => { adminSubTab = btn.dataset.subtab; renderAdminTab(container); };
+    });
 
     function renderDraftGames(){
       const el = document.getElementById('pp-admin-games');
@@ -872,6 +907,53 @@ async function renderAdminPickGames() {
 }
 
 renderAdminPickGames();
+
+    function fmtTime(t) {
+      return t ? new Date(t).toLocaleString([], { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+    }
+
+    async function renderPickLog() {
+      const el = document.getElementById('pp-log-results');
+      if (!el) return;
+      if (!logUserId || !logWeekId) {
+        el.innerHTML = '<p class="muted">Choose a player and a week.</p>';
+        return;
+      }
+      el.innerHTML = '<p class="muted">Loading…</p>';
+      let data;
+      try {
+        data = await api(`/admin/pick-log?userId=${logUserId}&weekId=${logWeekId}`);
+      } catch (err) {
+        el.innerHTML = '<p class="muted">Could not load the pick log.</p>';
+        return;
+      }
+      if (!data.games.length) {
+        el.innerHTML = '<p class="muted">No games this week.</p>';
+        return;
+      }
+      el.innerHTML = data.games.map((g) => {
+        const pickText = g.pick ? (g.pick === 'TIE' ? 'Tie' : (g.pick === 'TEAM_A' ? g.teamA : g.teamB)) : 'No pick';
+        const changed = g.pick && g.updatedAt && g.updatedAt !== g.createdAt;
+        return `
+          <div class="game-card">
+            <div class="game-meta">${g.teamA} vs ${g.teamB}${g.kickoff ? ' · ' + g.kickoff : ''}</div>
+            <div><strong>${pickText}</strong></div>
+            ${g.pick ? `<div class="muted">Picked: ${fmtTime(g.createdAt)}</div>` : ''}
+            ${changed ? `<div class="muted">Last changed: ${fmtTime(g.updatedAt)}</div>` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    document.getElementById('pp-log-user').onchange = (e) => {
+      logUserId = e.target.value ? Number(e.target.value) : null;
+      renderPickLog();
+    };
+    document.getElementById('pp-log-week').onchange = (e) => {
+      logWeekId = e.target.value ? Number(e.target.value) : null;
+      renderPickLog();
+    };
+    if (adminSubTab === 'picklog') renderPickLog();
   }
 
   // ---------------- INIT ----------------
